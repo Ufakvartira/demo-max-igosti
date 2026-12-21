@@ -27,7 +27,8 @@ logging.basicConfig(
 logger = logging.getLogger("demo-max-igosti")
 
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or os.getenv("MAX_BOT_TOKEN") or "").strip()
-SALES_CONTACT = os.getenv("SALES_CONTACT", "укажите свой контакт в переменной SALES_CONTACT").strip()
+SALES_CONTACT = os.getenv("SALES_CONTACT", "+7 (927) 337-94-36 (Владимир)").strip()
+SALES_MAX_URL = os.getenv("SALES_MAX_URL", "https://max.ru/u/f9LHodD0cOJzeTuetdVEQeGaNgjApAB7_OVI0zaYmqYMVO4uyiZhyMG_V4U").strip()
 API_BASE = os.getenv("MAX_API_BASE", "https://platform-api2.max.ru").rstrip("/")
 
 DEMO_APTS: Dict[str, Dict[str, Any]] = {
@@ -230,9 +231,13 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
                 "• MAX, Telegram или связка Telegram + MAX\n"
                 "• Настройка под ваши адреса, договоры, Wi-Fi и замки TTLock\n"
                 "• Код и база полностью ваши — без платных конструкторов\n\n"
-                f"📩 Для расчёта и запуска напишите: {SALES_CONTACT}"
+                f"📞 Телефон: {SALES_CONTACT}\n"
+                f"💬 Прямой чат в MAX: {SALES_MAX_URL}"
             )
-            bot.send_message(user_id, txt, [[{"type": "callback", "text": "🔄 В начало демо", "payload": "demo:home"}]])
+            bot.send_message(user_id, txt, [
+                [{"type": "link", "text": "💬 Написать в MAX", "url": SALES_MAX_URL}],
+                [{"type": "callback", "text": "🔄 В начало демо", "payload": "demo:home"}],
+            ])
             return
 
         if payload.startswith("demo:apt:"):
