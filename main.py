@@ -167,6 +167,37 @@ def build_guest_menu_buttons(apt_id: str) -> List[List[Dict[str, str]]]:
     ]
 
 
+
+def build_demo_contract_text(apt: Dict[str, Any]) -> str:
+    today = datetime.now()
+    tomorrow = today + timedelta(days=2)
+    return (
+        "📄 ДОГОВОР КРАТКОСРОЧНОГО НАЙМА № Д-1024 (ДЕМО)\n"
+        f"г. Примерный  |  {today.strftime('%d.%m.%Y')}\n\n"
+        "1. СТОРОНЫ\n"
+        "Наймодатель: Апарт-отель «СмартСтей» (ИП Примерный А.А.)\n"
+        "Наниматель: Иванов Иван Иванович (тестовые данные)\n"
+        "Паспорт: 00 00 № 000000, выдан в демо-режиме\n\n"
+        "2. ОБЪЕКТ И СРОК ПРОЖИВАНИЯ\n"
+        f"Квартира: {apt['title']}\n"
+        f"Адрес: {apt['address']}\n"
+        f"Заезд: {today.strftime('%d.%m.%Y')} с {apt['checkin']}\n"
+        f"Выезд: {tomorrow.strftime('%d.%m.%Y')} до {apt['checkout']}\n\n"
+        "3. ОПЛАТА И ЗАЛОГ (ДЕМО)\n"
+        "Стоимость проживания: 7 000 ₽ (оплачено онлайн / СБП)\n"
+        "Страховой депозит: 3 000 ₽ (возвращается после проверки уборки)\n\n"
+        "4. ОСНОВНЫЕ ПРАВИЛА\n"
+        "• Курение и вечеринки запрещены\n"
+        "• Тишина после 22:00\n"
+        "• Бережное отношение к мебели и технике\n"
+        "• Передача кода доступа третьим лицам запрещена\n\n"
+        "Подпись Нанимателя: _________________ / Иванов И.И. / (подписано ПЭП — простой электронной подписью в боте)\n\n"
+        "💡 В боевой версии можно загрузить ЛЮБОЙ ваш действующий договор "
+        "(Word / PDF / текст) — бот сам подставит ФИО, паспорт, даты и адрес "
+        "нужной квартиры и сформирует готовый PDF-файл."
+    )
+
+
 def send_start(bot: MaxDemoClient, user_id: int) -> None:
     text = (
         "👋 Добро пожаловать в ДЕМО-БОТ «Гид гостя» (MAX)!\n\n"
@@ -208,7 +239,7 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
         if payload == "demo:features":
             txt = (
                 "⚙️ Что входит в боевую версию бота:\n\n"
-                "• Генерация реального PDF-договора и приём фото паспорта\n"
+                "• Генерация реального PDF-договора с подписанием ПЭП (простой электронной подписью) и приём фото паспорта (можно загрузить ваш готовый договор)\n"
                 "• Подтверждение оплаты по СБП / чекам (или авто-ссылка ИП)\n"
                 "• Интеграция с умными замками TTLock (временные коды + контроль открытия двери)\n"
                 "• Связка Telegram + MAX (дублирование всех уведомлений админу)\n"
@@ -230,6 +261,7 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
                 "✨ По вашему желанию можем добавить любой собственный функционал и сценарии под ваш бизнес."
             )
             bot.send_message(user_id, txt, [
+                [{"type": "callback", "text": "📄 Посмотреть демо-договор", "payload": "demo:contract:1"}],
                 [{"type": "callback", "text": "➕ Допродажи (посмотреть)", "payload": "demo:upsells:1"}],
                 [{"type": "callback", "text": "💼 Заказать такого бота", "payload": "demo:order"}],
                 [{"type": "callback", "text": "◀️ Выбрать квартиру и протестировать", "payload": "demo:home"}],
@@ -260,18 +292,29 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
                 f"🏠 Выбрана квартира: {apt['title']}\n"
                 f"📍 {apt['address']}\n"
                 f"🕒 Заезд с {apt['checkin']} | Выезд до {apt['checkout']}\n\n"
-                f"📄 Шаг 1 (демо): договор заполнен и подписан!\n"
+                f"📄 Шаг 1 (демо): договор заполнен и подписан ПЭП (простой электронной подписью)!\n"
                 f"Гость: Иванов Иван Иванович (тестовые данные)\n"
                 f"Даты: {today.strftime('%d.%m.%Y')} — {tomorrow.strftime('%d.%m.%Y')}\n\n"
-                "В боевом боте на этом этапе формируется PDF-договор, запрашивается фото паспорта "
-                "и заявка улетает администратору."
+                "В боевом боте на этом этапе формируется PDF-договор (можно загрузить любой ваш "
+                "действующий договор), запрашивается фото паспорта и заявка улетает администратору."
             )
             rows = [
+                [{"type": "callback", "text": "📄 Посмотреть демо-договор", "payload": f"demo:contract:{apt_id}"}],
                 [{"type": "callback", "text": "💳 Оплатить остаток по СБП (демо)", "payload": f"demo:pay:{apt_id}"}],
                 [{"type": "callback", "text": "⚡ Пропустить к выдаче кода", "payload": f"demo:approve:{apt_id}"}],
                 [{"type": "callback", "text": "🔄 Выбрать другую квартиру", "payload": "demo:home"}],
             ]
             bot.send_message(user_id, txt, rows)
+            return
+
+        if payload.startswith("demo:contract:"):
+            apt_id = payload.split(":")[2]
+            apt = DEMO_APTS.get(apt_id, DEMO_APTS["1"])
+            bot.send_message(user_id, build_demo_contract_text(apt), [
+                [{"type": "callback", "text": "💳 Оплатить остаток по СБП (демо)", "payload": f"demo:pay:{apt_id}"}],
+                [{"type": "callback", "text": "⚡ Пропустить к выдаче кода", "payload": f"demo:approve:{apt_id}"}],
+                [{"type": "callback", "text": "◀️ Назад к шагу 1", "payload": f"demo:apt:{apt_id}"}],
+            ])
             return
 
         if payload.startswith("demo:pay:"):
