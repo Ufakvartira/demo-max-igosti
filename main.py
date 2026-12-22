@@ -5,6 +5,7 @@
 
 Переменные окружения на Bothost:
   BOT_TOKEN (или MAX_BOT_TOKEN) — токен нового демо-бота в MAX
+  ADMIN_USER_ID                 — ваш user_id в MAX (чтобы получать уведомления о запусках)
   SALES_CONTACT                 — ваш контакт для кнопки «Заказать такого бота» (например @username или +7...)
 """
 
@@ -27,8 +28,13 @@ logging.basicConfig(
 logger = logging.getLogger("demo-max-igosti")
 
 BOT_TOKEN = (os.getenv("BOT_TOKEN") or os.getenv("MAX_BOT_TOKEN") or "").strip()
+_admin_id_raw = (os.getenv("ADMIN_USER_ID") or "").strip()
+ADMIN_USER_ID: Optional[int] = int(_admin_id_raw) if _admin_id_raw.isdigit() else None
 SALES_CONTACT = os.getenv("SALES_CONTACT", "+7 (927) 337-94-36 (Владимир)").strip()
-SALES_MAX_URL = os.getenv("SALES_MAX_URL", "https://max.ru/u/f9LHodD0cOJzeTuetdVEQeGaNgjApAB7_OVI0zaYmqYMVO4uyiZhyMG_V4U").strip()
+SALES_MAX_URL = os.getenv(
+    "SALES_MAX_URL",
+    "https://max.ru/u/f9LHodD0cOJzeTuetdVEQeGaNgjApAB7_OVI0zaYmqYMVO4uyiZhyMG_V4U",
+).strip()
 API_BASE = os.getenv("MAX_API_BASE", "https://platform-api2.max.ru").rstrip("/")
 
 DEMO_APTS: Dict[str, Dict[str, Any]] = {
@@ -129,6 +135,32 @@ class MaxDemoClient:
             pass
 
 
+def format_user_info(user: Dict[str, Any]) -> str:
+    uid = user.get("user_id")
+    first = (user.get("first_name") or "").strip()
+    last = (user.get("last_name") or "").strip()
+    name = (user.get("name") or f"{first} {last}".strip() or "без имени").strip()
+    username = user.get("username")
+    uname_str = f"@{username}" if username else "не указан"
+    return f"Имя: {name}\nЛогин: {uname_str}\nID: {uid}"
+
+
+def notify_admin(bot: MaxDemoClient, user: Dict[str, Any], event_text: str, source: str = "") -> None:
+    user_info = format_user_info(user)
+    now = datetime.now().strftime("%d.%m.%Y %H:%M")
+    src_line = f"\nИсточник: {source}" if source else ""
+    logger.info("LEAD | %s | %s%s", event_text, user_info.replace("\n", " | "), f" | src={source}" if source else "")
+    if not ADMIN_USER_ID:
+        return
+    try:
+        bot.send_message(
+            ADMIN_USER_ID,
+            f"🔔 {event_text}\n{user_info}{src_line}\nВремя: {now}",
+        )
+    except Exception as exc:
+        logger.warning("Не удалось отправить уведомление админу: %s", exc)
+
+
 def build_start_buttons() -> List[List[Dict[str, str]]]:
     return [
         [{"type": "callback", "text": "1️⃣ Лофт «Центральный» (14:00 / 12:00)", "payload": "demo:apt:1"}],
@@ -165,7 +197,6 @@ def build_guest_menu_buttons(apt_id: str) -> List[List[Dict[str, str]]]:
         [{"type": "callback", "text": "💬 Задать вопрос админу (демо)", "payload": f"demo:support:{apt_id}"}],
         [{"type": "callback", "text": "🔄 В начало демо", "payload": "demo:home"}],
     ]
-
 
 
 def build_demo_contract_text(apt: Dict[str, Any]) -> str:
@@ -217,8 +248,11 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
     utype = upd.get("update_type")
 
     if utype == "bot_started":
-        uid = (upd.get("user") or {}).get("user_id")
+        user = upd.get("user") or {}
+        uid = user.get("user_id")
+        source = str(upd.get("payload") or "").strip()
         if uid:
+            notify_admin(bot, user, "Новый запуск демо-бота (MAX)", source=source)
             send_start(bot, uid)
         return
 
@@ -226,7 +260,8 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
         cb = upd.get("callback") or {}
         cb_id = cb.get("callback_id", "")
         payload = cb.get("payload", "")
-        user_id = (cb.get("user") or {}).get("user_id")
+        user = cb.get("user") or {}
+        user_id = user.get("user_id")
         if not user_id:
             return
         bot.answer_callback(cb_id)
@@ -269,6 +304,7 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
             return
 
         if payload == "demo:order":
+            notify_admin(bot, user, "Нажал «Заказать такого бота» (MAX)")
             txt = (
                 "💼 Внедрим такого бота под ваши квартиры, дома или апарт-отель:\n\n"
                 "• MAX, Telegram или связка Telegram + MAX\n"
@@ -522,8 +558,16 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
         if not user_id:
             return
         text = ((msg.get("body") or {}).get("text") or "").strip()
+
+        if text.lower() == "/myid":
+            bot.send_message(user_id, f"Ваш user_id в MAX: {user_id}")
+            return
+
         if text.lower().startswith("/start"):
+            parts = text.split(maxsplit=1)
+            source = parts[1].strip() if len(parts) > 1 else ""
             USER_STATE.pop(user_id, None)
+            notify_admin(bot, sender, "Новый запуск демо-бота (MAX)", source=source)
             send_start(bot, user_id)
             return
 
@@ -534,6 +578,7 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
             if text.lower() in {"/cancel", "отмена"}:
                 bot.send_message(user_id, "Отменено.", build_guest_menu_buttons(apt_id))
                 return
+            notify_admin(bot, sender, f"Тестовый вопрос в демо: «{text[:200]}»")
             bot.send_message(
                 user_id,
                 f"✅ [Демо] Ваше сообщение «{text[:120]}» переслано администратору.\n"
@@ -550,7 +595,10 @@ def main() -> None:
         raise SystemExit("Укажите BOT_TOKEN или MAX_BOT_TOKEN для демо-бота MAX.")
     bot = MaxDemoClient(BOT_TOKEN)
     marker: Optional[int] = None
-    logger.info("Демо-бот MAX «Гид гостя» запущен!")
+    if ADMIN_USER_ID:
+        logger.info("Демо-бот MAX «Гид гостя» запущен! Уведомления админу: %s", ADMIN_USER_ID)
+    else:
+        logger.info("Демо-бот MAX «Гид гостя» запущен! (ADMIN_USER_ID не задан — события пишутся только в логи)")
     while True:
         try:
             data = bot.get_updates(marker=marker, timeout=30)
