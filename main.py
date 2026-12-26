@@ -36,6 +36,7 @@ SALES_MAX_URL = os.getenv(
     "https://max.ru/u/f9LHodD0cOJzeTuetdVEQeGaNgjApAB7_OVI0zaYmqYMVO4uyiZhyMG_V4U",
 ).strip()
 API_BASE = os.getenv("MAX_API_BASE", "https://platform-api2.max.ru").rstrip("/")
+MAX_BUSINESS_URL = "https://business.max.ru"
 
 DEMO_APTS: Dict[str, Dict[str, Any]] = {
     "1": {
@@ -244,6 +245,35 @@ def send_start(bot: MaxDemoClient, user_id: int) -> None:
     bot.send_message(user_id, text, build_start_buttons())
 
 
+def send_setup_guide(bot: MaxDemoClient, user_id: int) -> None:
+    text = (
+        "🔑 Как подключить бота в MAX (без передачи паролей)\n\n"
+        "По правилам платформы доступ к вашему бизнес-кабинету остаётся только у вас. "
+        "Вы сами создаёте бота и присылаете нам только API-токен — мы настраиваем всю логику под ваши объекты.\n\n"
+        "1️⃣ Войдите в кабинет для бизнеса\n"
+        "Откройте business.max.ru или мини-приложение «MAX для бизнеса» под профилем компании, ИП или самозанятого.\n\n"
+        "2️⃣ Создайте чат-бота\n"
+        "Перейдите в раздел «Чат-боты» → «Создать» (или «+ Создать»). "
+        "Заполните название, логотип и описание.\n"
+        "Никнейм создаётся автоматически (idИНН_bot или se(orgid)_bot) — изменить его позже нельзя.\n\n"
+        "3️⃣ Дождитесь модерации\n"
+        "Уведомление об одобрении придёт в личные сообщения от бота «MAX для бизнеса».\n\n"
+        "4️⃣ Скопируйте API-токен\n"
+        "«Чат-боты» → ваш бот → «⋮» → «Настройки» → нажмите значок копирования справа от поля «Токен доступа».\n"
+        "(В боте «MAX для бизнеса» токен также доступен командой «Получить токен».)\n\n"
+        "5️⃣ Отправьте токен лично нам\n"
+        "Нажмите кнопку «💬 Отправить токен в MAX» ниже. "
+        "Не присылайте токен в этот демо-бот и не публикуйте его в открытых чатах — при необходимости вы в любой момент можете обновить его в настройках."
+    )
+    buttons = [
+        [{"type": "link", "text": "🌐 Открыть business.max.ru", "url": MAX_BUSINESS_URL}],
+        [{"type": "link", "text": "💬 Отправить токен в MAX", "url": SALES_MAX_URL}],
+        [{"type": "callback", "text": "💼 Контакты для заказа", "payload": "demo:order"}],
+        [{"type": "callback", "text": "🔄 В начало демо", "payload": "demo:home"}],
+    ]
+    bot.send_message(user_id, text, buttons)
+
+
 def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
     utype = upd.get("update_type")
 
@@ -252,8 +282,12 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
         uid = user.get("user_id")
         source = str(upd.get("payload") or "").strip()
         if uid:
-            notify_admin(bot, user, "Новый запуск демо-бота (MAX)", source=source)
-            send_start(bot, uid)
+            if source.lower() in {"setup", "token", "connect", "demo:setup"}:
+                notify_admin(bot, user, "Открыл инструкцию по подключению (deep-link, MAX)", source=source)
+                send_setup_guide(bot, uid)
+            else:
+                notify_admin(bot, user, "Новый запуск демо-бота (MAX)", source=source)
+                send_start(bot, uid)
         return
 
     if utype == "message_callback":
@@ -269,6 +303,11 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
         if payload == "demo:home":
             USER_STATE.pop(user_id, None)
             send_start(bot, user_id)
+            return
+
+        if payload == "demo:setup":
+            notify_admin(bot, user, "Открыл инструкцию по подключению / API-токену (MAX)")
+            send_setup_guide(bot, user_id)
             return
 
         if payload == "demo:features":
@@ -298,6 +337,7 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
             bot.send_message(user_id, txt, [
                 [{"type": "callback", "text": "📄 Посмотреть демо-договор", "payload": "demo:contract:1"}],
                 [{"type": "callback", "text": "➕ Допродажи (посмотреть)", "payload": "demo:upsells:1"}],
+                [{"type": "callback", "text": "🔑 Как подключить (без паролей)", "payload": "demo:setup"}],
                 [{"type": "callback", "text": "💼 Заказать такого бота", "payload": "demo:order"}],
                 [{"type": "callback", "text": "◀️ Выбрать квартиру и протестировать", "payload": "demo:home"}],
             ])
@@ -309,12 +349,14 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
                 "💼 Внедрим такого бота под ваши квартиры, дома или апарт-отель:\n\n"
                 "• MAX, Telegram или связка Telegram + MAX\n"
                 "• Настройка под ваши адреса, договоры, Wi-Fi и замки TTLock\n"
-                "• Код и база полностью ваши — без платных конструкторов\n\n"
+                "• Код и база полностью ваши — без платных конструкторов\n"
+                "• Безопасное подключение по API-токену без передачи паролей\n\n"
                 f"📞 Телефон: {SALES_CONTACT}\n"
                 f"💬 Прямой чат в MAX: {SALES_MAX_URL}"
             )
             bot.send_message(user_id, txt, [
                 [{"type": "link", "text": "💬 Написать в MAX", "url": SALES_MAX_URL}],
+                [{"type": "callback", "text": "🔑 Как подключить (без паролей)", "payload": "demo:setup"}],
                 [{"type": "callback", "text": "🔄 В начало демо", "payload": "demo:home"}],
             ])
             return
@@ -558,24 +600,35 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
         if not user_id:
             return
         text = ((msg.get("body") or {}).get("text") or "").strip()
+        text_low = text.lower()
 
-        if text.lower() == "/myid":
+        if text_low == "/myid":
             bot.send_message(user_id, f"Ваш user_id в MAX: {user_id}")
             return
 
-        if text.lower().startswith("/start"):
+        if text_low in {"/setup", "/token"}:
+            USER_STATE.pop(user_id, None)
+            notify_admin(bot, sender, "Открыл инструкцию по подключению (команда, MAX)")
+            send_setup_guide(bot, user_id)
+            return
+
+        if text_low.startswith("/start"):
             parts = text.split(maxsplit=1)
             source = parts[1].strip() if len(parts) > 1 else ""
             USER_STATE.pop(user_id, None)
-            notify_admin(bot, sender, "Новый запуск демо-бота (MAX)", source=source)
-            send_start(bot, user_id)
+            if source.lower() in {"setup", "token", "connect", "demo:setup"}:
+                notify_admin(bot, sender, "Открыл инструкцию по подключению (/start setup, MAX)", source=source)
+                send_setup_guide(bot, user_id)
+            else:
+                notify_admin(bot, sender, "Новый запуск демо-бота (MAX)", source=source)
+                send_start(bot, user_id)
             return
 
         st = USER_STATE.get(user_id) or {}
         if st.get("await_support"):
             apt_id = st.get("apt_id", "1")
             USER_STATE[user_id] = {"apt_id": apt_id}
-            if text.lower() in {"/cancel", "отмена"}:
+            if text_low in {"/cancel", "отмена"}:
                 bot.send_message(user_id, "Отменено.", build_guest_menu_buttons(apt_id))
                 return
             notify_admin(bot, sender, f"Тестовый вопрос в демо: «{text[:200]}»")
