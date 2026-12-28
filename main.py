@@ -38,6 +38,23 @@ SALES_MAX_URL = os.getenv(
 API_BASE = os.getenv("MAX_API_BASE", "https://platform-api2.max.ru").rstrip("/")
 MAX_BUSINESS_URL = "https://business.max.ru"
 
+DEMO_SHARE_TEXT = (
+    "Здравствуйте! Отправляю ссылки на демо-версии чат-бота «Гид гостя» — "
+    "можно протестировать весь путь гостя от договора до выезда и оценки:\n\n"
+    "• Демо в Telegram: https://t.me/demo_gid_gostya_bot (@demo_gid_gostya_bot)\n"
+    "• Демо в MAX: https://max.ru/id771001284350_3_bot\n\n"
+    "Что внутри можно пощёлкать:\n"
+    "— оформление онлайн-договора PDF с подписью ПЭП;\n"
+    "— выдачу кода доступа (TTLock или кейбокс/мини-сейф);\n"
+    "— гид 24/7 по квартире и городу (Wi-Fi, парковка, техника, места рядом);\n"
+    "— контроль выезда, сбор отзывов и именной купон −10% на повторную бронь.\n\n"
+    "Подробнее о возможностях и тарифах: https://gidguest.ru/\n\n"
+    "Как посмотрите — напишите, сколько у вас квартир и как организовано заселение "
+    "(умный замок, кейбокс или лично). Подберу вариант под вас и отвечу на вопросы!\n\n"
+    "Владимир, +7 927 337-94-36"
+)
+
+
 DEMO_APTS: Dict[str, Dict[str, Any]] = {
     "1": {
         "title": "Лофт «Центральный» (демо)",
@@ -601,6 +618,23 @@ def handle_update(bot: MaxDemoClient, upd: Dict[str, Any]) -> None:
             return
         text = ((msg.get("body") or {}).get("text") or "").strip()
         text_low = text.lower()
+
+        is_admin = bool(ADMIN_USER_ID and int(user_id) == ADMIN_USER_ID)
+
+        if text_low == "/demo":
+            if is_admin:
+                bot.send_message(user_id, DEMO_SHARE_TEXT)
+            return
+
+        if text_low == "/help" and is_admin:
+            bot.send_message(
+                user_id,
+                "Команды администратора (демо-бот):\n"
+                "• /demo — готовый текст для отправки демо-ботов клиенту\n"
+                "• /setup — инструкция по подключению (без паролей)\n"
+                "• /myid — показать ваш user_id в MAX",
+            )
+            return
 
         if text_low == "/myid":
             bot.send_message(user_id, f"Ваш user_id в MAX: {user_id}")
